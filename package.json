@@ -9,6 +9,7 @@
     "tail": "wrangler tail"
   },
   "dependencies": {
+    "esbuild": "^0.28.1",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

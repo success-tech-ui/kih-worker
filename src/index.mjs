@@ -36,27 +36,32 @@ import fn_bias_watch from "./functions/bias-watch.mjs";
 import fn_circuit_breaker from "./functions/circuit-breaker.mjs";
 import fn_confirm_trade from "./functions/confirm-trade.mjs";
 import fn_confluence from "./functions/confluence.mjs";
-import fn_cot_positions from "./functions/cot-positions.mjs";
+// fn_cot_positions: DISABLED - still uses Netlify `export const handler` signature, not yet ported to Workers `export default async (req)`
+// import fn_cot_positions from "./functions/cot-positions.mjs";
 import fn_deep_analysis from "./functions/deep-analysis.mjs";
 import fn_deep_sunday_reopen from "./functions/deep-sunday-reopen.mjs";
 import fn_deep_weekend_crypto from "./functions/deep-weekend-crypto.mjs";
 import fn_diag_route from "./functions/diag-route.mjs";
-import fn_economic_calendar from "./functions/economic-calendar.mjs";
+// fn_economic_calendar: DISABLED - still uses Netlify `export const handler` signature, not yet ported to Workers `export default async (req)`
+// import fn_economic_calendar from "./functions/economic-calendar.mjs";
 import fn_exec_sunday_reopen from "./functions/exec-sunday-reopen.mjs";
 import fn_exec_weekend_crypto from "./functions/exec-weekend-crypto.mjs";
 import fn_execute from "./functions/execute.mjs";
 import fn_export_excel from "./functions/export-excel.mjs";
 import fn_generate_weekly_report from "./functions/generate-weekly-report.mjs";
-import fn_intel_summary from "./functions/intel-summary.mjs";
+// fn_intel_summary: DISABLED - still uses Netlify `export const handler` signature, not yet ported to Workers `export default async (req)`
+// import fn_intel_summary from "./functions/intel-summary.mjs";
 import fn_intraday_watch from "./functions/intraday-watch.mjs";
 import fn_list_real_accounts from "./functions/list-real-accounts.mjs";
 import fn_monitor_positions from "./functions/monitor-positions.mjs";
 import fn_monte_carlo_validate from "./functions/monte-carlo-validate.mjs";
 import fn_monthly_journal from "./functions/monthly-journal.mjs";
-import fn_news_gate from "./functions/news-gate.mjs";
+// fn_news_gate: DISABLED - still uses Netlify `export const handler` signature, not yet ported to Workers `export default async (req)`
+// import fn_news_gate from "./functions/news-gate.mjs";
 import fn_positions from "./functions/positions.mjs";
 import fn_read_draft_execute from "./functions/read-draft-execute.mjs";
-import fn_retail_sentiment from "./functions/retail-sentiment.mjs";
+// fn_retail_sentiment: DISABLED - still uses Netlify `export const handler` signature, not yet ported to Workers `export default async (req)`
+// import fn_retail_sentiment from "./functions/retail-sentiment.mjs";
 import fn_scan_crypto_weekend from "./functions/scan-crypto-weekend.mjs";
 import fn_scan_london from "./functions/scan-london.mjs";
 import fn_scan_now from "./functions/scan-now.mjs";
@@ -85,27 +90,27 @@ const ROUTES = {
   "circuit-breaker": fn_circuit_breaker,
   "confirm-trade": fn_confirm_trade,
   "confluence": fn_confluence,
-  "cot-positions": fn_cot_positions,
+  // "cot-positions": fn_cot_positions, // DISABLED - unported Netlify handler
   "deep-analysis": fn_deep_analysis,
   "deep-sunday-reopen": fn_deep_sunday_reopen,
   "deep-weekend-crypto": fn_deep_weekend_crypto,
   "diag-route": fn_diag_route,
-  "economic-calendar": fn_economic_calendar,
+  // "economic-calendar": fn_economic_calendar, // DISABLED - unported Netlify handler
   "exec-sunday-reopen": fn_exec_sunday_reopen,
   "exec-weekend-crypto": fn_exec_weekend_crypto,
   "execute": fn_execute,
   "export-excel": fn_export_excel,
   "generate-weekly-report": fn_generate_weekly_report,
-  "intel-summary": fn_intel_summary,
+  // "intel-summary": fn_intel_summary, // DISABLED - unported Netlify handler
   "intraday-watch": fn_intraday_watch,
   "list-real-accounts": fn_list_real_accounts,
   "monitor-positions": fn_monitor_positions,
   "monte-carlo-validate": fn_monte_carlo_validate,
   "monthly-journal": fn_monthly_journal,
-  "news-gate": fn_news_gate,
+  // "news-gate": fn_news_gate, // DISABLED - unported Netlify handler
   "positions": fn_positions,
   "read-draft-execute": fn_read_draft_execute,
-  "retail-sentiment": fn_retail_sentiment,
+  // "retail-sentiment": fn_retail_sentiment, // DISABLED - unported Netlify handler
   "scan-crypto-weekend": fn_scan_crypto_weekend,
   "scan-london": fn_scan_london,
   "scan-now": fn_scan_now,

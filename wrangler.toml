@@ -27,7 +27,7 @@ binding = "ASSETS"
 
 [[kv_namespaces]]
 binding = "KIH_KV"
-id = "6242855bffb24dbca80a3394a51da11a"  # `wrangler kv namespace create kih-kv` and paste the id here
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"  # `wrangler kv namespace create kih-kv` and paste the id here
 
 # ============================================================
 # CRON TRIGGERS
