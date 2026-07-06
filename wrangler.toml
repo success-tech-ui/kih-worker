@@ -1,4 +1,4 @@
-name = "kih-pro7-control-panel"
+name = "kih-worker"
 main = "src/index.mjs"
 compatibility_date = "2026-07-01"
 compatibility_flags = ["nodejs_compat"]  # needed for Buffer.from(...).toString("base64") in read-draft-execute.mjs / lib/_notify.mjs
