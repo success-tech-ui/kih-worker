@@ -1,0 +1,17 @@
+{
+  "name": "kih-pro7-control-panel",
+  "version": "4.0.0",
+  "type": "module",
+  "description": "KIH multi-asset scanner + control panel + auto-execution leg (Cloudflare Workers)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

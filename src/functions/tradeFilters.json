@@ -1,0 +1,325 @@
+{
+  "_comment": "KIH Trade Quality Filter — toggle filters on/off and adjust thresholds here. No code changes needed.",
+  "_version": "1.0",
+  "_gateModel": "[2026-06-29] accept/reject now only depends on 5 HARD gates (Minimum Score Floor, Position Context, HTF Top-Down Gate, Premium/Discount Zone, Risk/Reward) defined in _filters.mjs HARD_GATES. All other filters below are SOFT — they still show in the dashboard and still cost grade points via filterWeights, but failing one no longer blocks execution by itself. This replaces the old model where any 1 of 11 failures rejected the trade.",
+  "filterMode": "all-filters",
+  "_filterModeNote": "Set to 'all-filters' [2026-07-02]: every enabled filter must pass (the pre-2026-06-29 model), not just the 5 static HARD_GATES — EXCEPT names in _filters.mjs's ADVISORY_ONLY_NAMES ('Direction Conflict' and 'Volume Participation' — see riskReward/volume notes below for why), which can never become a hard gate in any mode. With Institutional Alignment (COT commercial gate) added, Risk/Reward tiered by setup confidence, Volume Participation moved to permanently-advisory, and Premium/Discount Zone V2 (regime-conditioned %B) promoted to live in place of V1 [all 2026-07-02], this yields 11 active hard gates: Minimum Score Floor, Position Context, HTF Top-Down Gate, Daily/4H Bias Conflict, Daily Timeframe Alignment, Institutional Alignment, Macro Conflict, Premium/Discount Zone V2, Aligned Timeframes, ADX Minimum, Risk/Reward (tiered), Correlated Exposure — UPDATED [2026-07-03]: now 12, with Fibonacci OTE Entry added (continuation-path entry-timing gate, see requireFibOTEOnContinuation above and filterFibOTE() in _filters.mjs). CAVEAT: the 30 trades/60% win/avgR 0.84/PF 3.3 backtest figure predates all of the above — none of those backtest numbers describe this exact 12-gate config. A real multi-symbol backtest of the V2 zone promotion specifically (XAU/USD, EUR/USD, BTC/USD) showed pooled win rate 40.8%→46.4% and pooled PF 1.56→1.93, with XAU/USD and BTC/USD improving individually; EUR/USD's sample in that run was only 6 trades — too small to trust on its own, worth re-checking with more history. Read by runFilters() in _filters.mjs. To revert to the previous 5-hard-gate live behavior, set this back to 'hard-gates'.",
+  "_gateOrderNote": "[2026-07-02] Dashboard/email/summary now display filters in GATE_PRIORITY order (see _filters.mjs) rather than internal push order: safety gates → top-down technical bias → fundamental/institutional context (Macro + COT commercials) → structural zone → confirmation breadth → trade math → portfolio constraints → advisory notes last. Purely cosmetic — does not change accept/reject logic.",
+  "globalFloor": {
+    "_comment": "Setup must clear this minimum score to be presented as a candidate at all.",
+    "enabled": true,
+    "minimumScore": 40,
+    "requiredActionability": "any",
+    "_note": "minimumScore lowered 55→40 [2026-06-29]: 55 was too aggressive — strong TA-confirmed setups with clear trend signals (ADX 40+, EMA stack, volume) were being rejected at 45/100 despite 9/10 filters passing. taVerifiedFloor=35 applies when real-candle TA confirmed the setup. trendGateFloor=30 applies when BOTH TA-verified AND the trend gate fired (ADX strong-trend + EMA stack + DI dominant). Other 9 filters still gate quality above either sub-floor.",
+    "taVerifiedFloor": 35,
+    "trendGateFloor": 30
+  },
+  "structure": {
+    "rejectWeakBOS": {
+      "enabled": true,
+      "_comment": "Reject if no BOS event detected on any timeframe at or above the trigger timeframe.",
+      "minimumBOSTimeframe": "h4",
+      "_note": "A 1H trigger with no daily/4H BOS is lower probability."
+    },
+    "rejectConflictingHTFBias": {
+      "enabled": true,
+      "_comment": "Reject if daily and 4H bias point in opposite directions.",
+      "penaltyThreshold": -0.15,
+      "_note": "If daily dirScore and 4H dirScore have opposite signs beyond this threshold, setup is rejected."
+    },
+    "minimumStructureScore": {
+      "enabled": false,
+      "_comment": "Reject if the structure contribution to the weighted score is too weak.",
+      "threshold": 20,
+      "_note": "Disabled by default — the global floor covers this. Enable if you want a dedicated structure gate."
+    }
+  },
+  "trend": {
+    "rejectNoEMATrend": {
+      "enabled": false,
+      "_comment": "Reject if price is between EMA20 and EMA200 (no clear EMA stack in trigger direction).",
+      "_note": "Disabled — your system already weights trend direction in the confluence score."
+    },
+    "rejectLowTrendScore": {
+      "enabled": false,
+      "_comment": "Reject if trend score on trigger timeframe is below threshold.",
+      "threshold": 0.2,
+      "_note": "Enable if you find too many counter-trend entries slipping through."
+    }
+  },
+  "adx": {
+    "rejectNoTrend": {
+      "enabled": true,
+      "_comment": "Reject if ADX on the trigger timeframe is below minimumADX.",
+      "minimumADX": 20,
+      "_note": "Raised 18→20 [2026-06-29]. SOFT gate in _filters.mjs — costs grade points but no longer blocks the trade outright, since ranging markets can still mean-revert profitably and this signal is noisy on its own."
+    }
+  },
+  "volume": {
+    "rejectLowVolume": {
+      "enabled": true,
+      "_comment": "Reject if volume on the trigger timeframe is below the X-period average.",
+      "minimumRatio": 0.7,
+      "_note": "Volume < 70% of avg = low participation. A breakout on thin volume is suspect. Set to 1.0 for requiring above-average volume. PERMANENTLY ADVISORY [2026-07-02]: this filter is in _filters.mjs's ADVISORY_ONLY_NAMES, so it can never become a hard gate in any filterMode (including all-filters) — it still runs and costs grade points on a bad reading, but liquidity sweeps/stop hunts (part of this system's own order-flow / market-structure logic) deliberately happen on thin volume before the real move, so a rigid volume floor fought the methodology on exactly the setups it's meant to catch."
+    },
+    "requireExpansionOnBreakout": {
+      "enabled": false,
+      "_comment": "For GO setups (breakout/retest), require volume was elevated on the original break candle.",
+      "_note": "Hard to confirm retrospectively on cached data — disabled by default."
+    }
+  },
+  "atr": {
+    "rejectOverextended": {
+      "enabled": true,
+      "_comment": "Reject if current price is more than N ATRs from the EMA20 (chasing a move).",
+      "maximumATRDistance": 2.5,
+      "_note": "Beyond 2.5 ATR from mean = overextended. You're buying the high or selling the low of a move. Set to 2.0 for tighter filter."
+    },
+    "rejectWideStop": {
+      "enabled": true,
+      "_comment": "Reject if the required stop distance exceeds N ATRs (risk too large for the setup).",
+      "maximumStopATRs": 3.0,
+      "_note": "A stop wider than 3 ATRs means you're either catching a falling knife or the level is too far away."
+    }
+  },
+  "liquidity": {
+    "rejectNoSweptLevel": {
+      "enabled": false,
+      "_comment": "Reject if no liquidity sweep (stop-hunt pattern) was detected before the entry.",
+      "_note": "Disabled — sweep detection is not yet in _ta.mjs. Enable when _ta.mjs exposes a sweepDetected flag."
+    },
+    "rejectPremiumDiscordance": {
+      "enabled": false,
+      "requireConfirmation": true,
+      "requireMacroTrendAlignment": true,
+      "recencyBars": 5,
+      "_comment": "Reject longs in premium, reject shorts in discount — must be in the right dealing range zone. Reject longs-in-discount/shorts-in-premium too unless (a) confirmed by a liquidity sweep or MSS/CHoCH in the trade direction within `recencyBars` candles, AND (b) EMA50 vs EMA200 on the same HTF agrees with the trade direction (never fight the macro trend).",
+      "_note": "History: (1) Backtest found 11/11 Long-from-discount trades stopped, incl. BTC buying a deepening discount while daily structure still read bullish — location-only gating was the bug, fixed by requiring sweep/MSS confirmation. (2) That confirmation was initially stale (activeBullishSweep/choch stayed true for any confirmed event anywhere in a 60-80 bar lookback) — fixed via recencyBars. (3) Wider backtest (XAU/NAS100/US30/EUR/GBP/ETH, ~2yr) showed confirmation alone still lost money on NAS100 (-0.40R) and US30 (-0.50R) while XAU was strongly positive (+0.67R). Root cause: NAS100/US30 were in sustained multi-month uptrends, but the lagging swing-based `structure` label repeatedly read ranging/bearish on the daily, letting Short-from-premium trades fire against the dominant trend — the exact mistake order-flow / market-structure literature names explicitly ('never fighting the trend', 'only sells in premium during downtrends'). Fixed by requiring EMA50-vs-EMA200 on the HTF to agree with trade direction — EMA20/50/200 were already computed in timeframeReport for every timeframe but never forwarded to the filter layer, so this required zero new data fetches or indicator computation, only wiring (see _confluence.mjs breakdown). Set requireMacroTrendAlignment:false to revert to confirmation-only gating, or requireConfirmation:false to revert further to pure location-only gating."
+    },
+    "rejectPremiumDiscordanceV2": {
+      "enabled": true,
+      "requireConfirmation": true,
+      "longMaxPctB": 0.5,
+      "shortMinPctB": 0.5,
+      "_comment": "LIVE [2026-07-02] — promoted from A/B candidate to the live zone gate, replacing V1 (rejectPremiumDiscordance above, now unused/disabled, kept for rollback reference). Wired into runFilters() and is one of the 5 HARD_GATE_NAMES as \"Premium/Discount Zone V2\". Replaces the unbounded swing-range pctOfRange location check with Bollinger %B (bounded, quantifiable), and adds a trend-continuation exemption: when the HTF regime is trending/strong-trend (adx().regime) AND EMA50-vs-EMA200 already agrees with the signal direction, the mean-reversion zone check is skipped entirely rather than rejecting the trade. Confirmation (sweep/MSS) and macro-trend-agreement requirements from V1 are kept for the non-exempt path.",
+      "_note": "Promoted after multi-symbol backtest (XAU/USD, EUR/USD, BTC/USD, ~410-760 bars each): pooled win rate 40.8%→46.4%, pooled PF 1.56→1.93. XAU/USD improved individually (29→21 trades, 51.7%→57.1% win rate, PF 2.14→2.67) and BTC/USD improved (40→29 trades, 42.5%→48.3% win rate, PF 1.70→2.46). EUR/USD's V2 cohort in that run was only 6 trades (0% win rate) — too small a sample to trust on its own; worth re-checking EUR/USD specifically with more history before treating that number as settled. Originally motivated by XAU/USD 660-bar evidence that V1 rejected Long setups at pctOfRange 134-180% (price broken well above the range high — trending, not sitting at a stable range top); 2 of 5 sampled rejections in that bucket would have won +2R. Tune longMaxPctB/shortMinPctB tighter (e.g. 0.3/0.7) for a stricter mean-reversion location requirement, or looser (e.g. 0.6/0.4) if over-rejecting in the ranging-regime path. EMPIRICAL UPDATE [2026-07-02, 255-candidate pooled path breakdown]: in live-scale testing this gate is functioning almost entirely as trend-continuation-only — path split was exempt 27.1%, rejected-location 56.5%, rejected-macro 14.1%, rejected-noconfirm 1.6%, confirmed 0.8% (2 of 255 total), and every profitable trade came through the exempt path. DO NOT widen longMaxPctB/shortMinPctB to chase more 'confirmed' volume — that dilutes what counts as discount/premium until it re-admits the over-extended momentum entries this check exists to filter, rather than making the mean-reversion signal more accurate (market research on Bollinger-based mean-reversion is consistent that it degrades in trending conditions, which is exactly this failure mode). See filterPremiumDiscountV2() in _filters.mjs for the full writeup. If mean-reversion coverage is actually wanted, it needs a dedicated counter-trend candidate generator upstream, not a looser gate on momentum-selected candidates."
+    },
+    "requireFibOTEOnContinuation": {
+      "enabled": true,
+      "requireGoldenPocket": false,
+      "_comment": "ADDED + ENABLED [2026-07-03]. Applies ONLY to trades where Premium/Discount Zone V2's path is 'exempt' (trend-continuation) — it is a hard gate on _entry timing_, not a new direction/location filter, and does not touch the mean-reversion 'confirmed' path at all. Requires price to have pulled back into the Fibonacci OTE zone (62-79% retracement of the most recent swing leg in trade direction, via oteZone() in _ta.mjs — already computed on every scan, just never wired to a filter before this) before a continuation entry is accepted, instead of entering at the raw breakout candle's close.",
+      "_note": "Why this and not a wider Premium/Discount %B threshold: research + this system's own backtest both point the same direction — the exempt path is where 100% of realized profit currently comes from (see rejectPremiumDiscordanceV2._note above), so refining ENTRY TIMING on that path targets the system's actual edge, whereas loosening the mean-reversion location gate would just dilute what counts as 'discount/premium' with over-extended momentum entries. oteZone() uses a bounded 60-candle lookback for its swing detection (see _ta.mjs), not the unbounded swings()-over-full-history scan that caused V1's dealingRange() to read 290%+ pctOfRange values — so this doesn't inherit that bug. KNOWN TRADE-OFF: this will reduce trade count on the exempt path (some continuations never retrace 62%+ before running) — per-symbol samples here are already thin (17-18 trades before this change), so treat any win-rate shift on fewer than ~30 post-change trades as provisional, and re-run backtest?action=filtered-multi to see the new v2ExemptPass count before trusting a WR delta. Set enabled:false to revert continuation entries to raw-close with no Fib check (pre-2026-07-03 behavior). Set requireGoldenPocket:true for a stricter 70.5%-centered pocket requirement instead of the fuller 62-79% band."
+    }
+  },
+  "multiTimeframe": {
+    "rejectHTFConflict": {
+      "enabled": true,
+      "_comment": "Reject if daily timeframe direction conflicts with the overall bias.",
+      "conflictThreshold": -0.2,
+      "_note": "If daily dirScore contradicts the signal direction by more than this, reject. -0.2 = mildly bearish daily will block a long signal."
+    },
+    "minimumAlignedTimeframes": {
+      "enabled": true,
+      "_comment": "Require at least N timeframes pointing in the same direction as the bias.",
+      "minimumCount": 2,
+      "_note": "Need at least 2 timeframes agreeing. Prevents single-timeframe traps."
+    }
+  },
+  "macro": {
+    "rejectMacroConflict": {
+      "enabled": true,
+      "_comment": "Reject if DXY/yield macro direction conflicts with the trade direction for this asset class.",
+      "assetClasses": [
+        "Commodities",
+        "Crypto"
+      ],
+      "_note": "Only enforced for asset classes that are reliably macro-inverse (Gold/Silver short when DXY strong). Forex pairs are excluded."
+    }
+  },
+  "institutional": {
+    "rejectAgainstCommercials": {
+      "enabled": true,
+      "minConfidence": 0.6,
+      "_comment": "Reject if COT COMMERCIAL (bank/hedger) positioning opposes the trade direction at or above minConfidence. This is deliberately the Commercial column, not the Non-commercial/speculator column used elsewhere in the intel layer — commercials (bullion banks, major FX dealing desks) are the closest public proxy for 'what the big banks are doing', and classic COT contrarian analysis says to trade WITH commercials, not against them (the opposite convention from following speculators). Only applies to symbols mapped in _intel-aggregate.mjs's SYMBOL_TO_COT_KEY (XAU/USD, XAG/USD, EUR/USD, GBP/USD, AUD/USD, USD/JPY) — unmapped symbols (indices, crypto, other FX) are skipped, not rejected.",
+      "_note": "COT is weekly data (Friday release) — this is a slow-moving structural bias check, not a timing signal. minConfidence=0.6 means only a meaningfully lopsided commercial book (not a near-50/50 split) can veto a trade. Raise toward 0.8-0.9 for a stricter/rarer veto, lower toward 0.5 to catch milder imbalances."
+    }
+  },
+  "riskReward": {
+    "rejectPoorRR": {
+      "enabled": true,
+      "_comment": "Reject if the risk-to-reward ratio at TP1 is below the minimum. Tiered by setup confidence, same pattern as globalFloor's taVerifiedFloor/trendGateFloor.",
+      "minimumRR": 2.0,
+      "taVerifiedRR": 1.7,
+      "trendGateRR": 1.5,
+      "_note": "Tiered [2026-07-02]: a flat 2.0:1 floor ignored win rate, which is what actually determines +EV. Breakeven win rate at 2:1 is 33%; at 1.5:1 it's 40%. TA-verified and trend-gate setups have historically shown higher win rates than base setups (same reasoning globalFloor already applies), so gating them at the same 2.0:1 threw away good trades for no reason. minimumRR=2.0 (base), taVerifiedRR=1.7 (real-candle TA confirmed), trendGateRR=1.5 (TA-verified AND trend gate fired). This is a HARD gate in _filters.mjs (always blocks, regardless of grade) at whichever tier applies."
+    }
+  },
+  "portfolio": {
+    "rejectCorrelatedExposure": {
+      "enabled": true,
+      "_comment": "Reject if you already have positions open in correlated assets.",
+      "correlationGroups": [
+        [
+          "XAU/USD",
+          "XAG/USD",
+          "XPT/USD"
+        ],
+        [
+          "EUR/USD",
+          "GBP/USD",
+          "AUD/USD"
+        ],
+        [
+          "BTC/USD",
+          "ETH/USD"
+        ]
+      ],
+      "maximumGroupPositions": 1,
+      "_note": "If you already have a Gold long, a Silver long adds correlated USD-weakness exposure. Caps at 1 open trade per correlation group."
+    }
+  },
+  "antiFlip": {
+    "enabled": true,
+    "_comment": "Don't replace the current top pick unless the new one beats it by a meaningful margin.",
+    "minimumScoreDelta": 8,
+    "_note": "A new top pick must score at least 8 points higher than the current standing pick to replace it. Prevents churn on noisy re-scans."
+  },
+  "news": {
+    "rejectHighImpactNews": {
+      "enabled": false,
+      "_comment": "Block new entries within X minutes of high-impact events (FOMC, NFP, CPI).",
+      "minutesBefore": 60,
+      "minutesAfter": 30,
+      "_note": "Disabled — requires a live economic calendar feed. Enable when you wire up a calendar API. Events: FOMC, CPI, NFP, GDP, Interest Rate."
+    }
+  },
+  "grading": {
+    "_comment": "Controls how filter results affect the effective trade grade used for routing (auto vs confirm vs reject). Weights here determine how many score points are deducted when a filter fails. The adjusted score is then mapped to a grade letter via thresholds. Filters can only reduce the scan grade — never inflate it above what the scanner produced.",
+    "_version": "1.0",
+    "filterWeights": {
+      "_comment": "Points deducted from the scan score when a filter fails. weight=99 means fatal — grade collapses to F immediately. Names must match the 'name' field returned by each filter function.",
+      "Minimum Score Floor": {
+        "weight": 99,
+        "fatal": true,
+        "_note": "Below global score floor — hard block, always fatal"
+      },
+      "Position Context": {
+        "weight": 99,
+        "fatal": true,
+        "_note": "Duplicate or opposite position already open — fatal"
+      },
+      "HTF Top-Down Gate": {
+        "weight": 3,
+        "fatal": false,
+        "_note": "Daily must confirm entry direction — institutional gate"
+      },
+      "Daily/4H Bias Conflict": {
+        "weight": 3,
+        "fatal": false,
+        "_note": "Daily and 4H pointing opposite directions"
+      },
+      "Daily Timeframe Alignment": {
+        "weight": 3,
+        "fatal": false,
+        "_note": "Daily actively opposing the trade direction"
+      },
+      "Premium/Discount Zone": {
+        "weight": 3,
+        "fatal": false,
+        "_note": "Buying in premium or selling in discount — wrong zone"
+      },
+      "Institutional Alignment": {
+        "weight": 3,
+        "fatal": false,
+        "_note": "Trading against COT commercial (bank) positioning — fighting the smart money"
+      },
+      "Aligned Timeframes": {
+        "weight": 2,
+        "fatal": false,
+        "_note": "Not enough timeframes agreeing with direction"
+      },
+      "ADX Minimum": {
+        "weight": 2,
+        "fatal": false,
+        "_note": "Market is ranging/choppy — low trend strength"
+      },
+      "Risk / Reward": {
+        "weight": 2,
+        "fatal": false,
+        "_note": "R:R at TP1 below minimum — not worth the risk"
+      },
+      "Macro Conflict": {
+        "weight": 2,
+        "fatal": false,
+        "_note": "DXY/yield macro opposing the trade direction"
+      },
+      "Volume Participation": {
+        "weight": 1,
+        "fatal": false,
+        "_note": "Low volume — move not well-supported"
+      },
+      "Correlated Exposure": {
+        "weight": 1,
+        "fatal": false,
+        "_note": "Already in a correlated position"
+      }
+    },
+    "groupBonuses": {
+      "_comment": "Bonus points awarded when ALL enabled filters in a group pass cleanly. Rewards institutional-quality setups. Groups must match the 'group' field returned by each filter function.",
+      "Structure": {
+        "bonus": 1,
+        "label": "All structure filters clean",
+        "_note": "Both BOS conflict and HTF bias checks pass"
+      },
+      "Top-Down": {
+        "bonus": 1,
+        "label": "HTF top-down gate passed",
+        "_note": "Daily confirms entry direction cleanly"
+      },
+      "Multi-TF": {
+        "bonus": 1,
+        "label": "Full multi-TF alignment",
+        "_note": "Daily alignment + minimum TF count both pass"
+      },
+      "Macro": {
+        "bonus": 1,
+        "label": "Macro supports direction",
+        "_note": "DXY/yield environment confirms the trade"
+      },
+      "Institutional": {
+        "bonus": 1,
+        "label": "Trading with bank/commercial flow",
+        "_note": "COT commercial positioning confirms the trade direction"
+      }
+    },
+    "gradeThresholds": {
+      "_comment": "Maps the filter-adjusted score to a grade letter. Score = baseScanScore (0-10) - penalties + bonuses. Thresholds are checked highest-first; first match wins.",
+      "_scale_note": "Effective range is roughly 0-14 (10 base + 4 max bonus). Set minimums accordingly. Defaults are intentionally a point tighter than scan-core's thresholds to reward clean setups and penalise borderline ones.",
+      "Aplus": {
+        "minScore": 11,
+        "grade": "A+",
+        "_note": "Full institutional confluence — auto-execute eligible"
+      },
+      "A": {
+        "minScore": 8,
+        "grade": "A",
+        "_note": "Strong setup with minor filter friction — auto-execute eligible"
+      },
+      "Bplus": {
+        "minScore": 5,
+        "grade": "B+",
+        "_note": "Decent setup with meaningful filter concerns — confirm required"
+      },
+      "B": {
+        "minScore": 2,
+        "grade": "B",
+        "_note": "Weak filter pass — confirm required, size down"
+      },
+      "C": {
+        "minScore": 0,
+        "grade": "C",
+        "_note": "Multiple filter failures — do not trade"
+      }
+    }
+  }
+}

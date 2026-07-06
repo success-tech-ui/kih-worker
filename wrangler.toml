@@ -1,0 +1,75 @@
+name = "kih-pro7-control-panel"
+main = "src/index.mjs"
+compatibility_date = "2026-07-01"
+compatibility_flags = ["nodejs_compat"]  # needed for Buffer.from(...).toString("base64") in read-draft-execute.mjs / lib/_notify.mjs
+
+# ============================================================
+# Configured to run on the Workers FREE plan: exactly 5 cron triggers
+# active below (the free-tier cap), covering the core loop
+# (scan London -> scan NY -> read-draft-execute -> monitor-positions)
+# plus weekly-journal as a low-load cron sanity check.
+# The remaining 12 functions are commented out below and run manually
+# via the control panel / curl for now. Uncomment all 17 and upgrade to
+# Workers PAID ($5/mo) later - no code changes needed either way.
+# ============================================================
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# Default routing (run_worker_first = false) is what we want: Cloudflare
+# serves index.html/etc. directly for matching static files, and only
+# falls through to the Worker (src/index.mjs fetch()) for anything that
+# ISN'T a static asset — which in this app is exactly the
+# /.netlify/functions/* API routes. Deliberately NOT using
+# not_found_handling = "single-page-application" here: this is a single
+# control-panel page, not a client-routed SPA, and an unknown/mistyped
+# path under a trading app should 404, not silently return index.html.
+
+[[kv_namespaces]]
+binding = "KIH_KV"
+id = "6242855bffb24dbca80a3394a51da11a"  # `wrangler kv namespace create kih-kv` and paste the id here
+
+# ============================================================
+# CRON TRIGGERS
+# Full workload needs all 17 (see below) — that requires Workers PAID
+# ($5/mo): free plan caps cron triggers at 5 per account, and several of
+# these (scan-*, monitor-positions, zone-watch) make enough sequential API
+# calls to exceed free's 10ms CPU-time-per-invocation limit too.
+#
+# TO START ON FREE: uncomment at most 5 lines below, or leave the whole
+# block empty/commented to run everything manually via the control panel /
+# curl while you test. Every /.netlify/functions/* HTTP endpoint works on
+# free with zero changes — only the SCHEDULED (unattended) runs are gated
+# by this.
+#
+# TO UPGRADE LATER: upgrade the account to Paid in the Cloudflare dashboard,
+# uncomment all 17 lines here, `wrangler deploy` again. No code changes —
+# src/index.mjs's SCHEDULE_ROUTES already maps all 17 cron strings; this
+# list just controls which ones Cloudflare actually fires.
+# ============================================================
+[triggers]
+crons = [
+  "*/5 * * * *",         # monitor-positions   - risk monitoring on open trades
+  "45 6 * * 1-5",        # scan-london          - core session scan
+  "45 11 * * 1-5",       # scan-ny              - core session scan
+  "30 13 * * 1-5",       # read-draft-execute   - places what the scans draft
+  "0 22 * * 5",          # weekly-journal       - low-load cron sanity check
+  # "0 13 * * 6,0",        # scan-crypto-weekend
+  # "45 22 * * 0",         # scan-sunday-reopen
+  # "5 13 * * 6,0",        # deep-weekend-crypto
+  # "50 22 * * 0",         # deep-sunday-reopen
+  # "0 14 * * 6,0",        # exec-weekend-crypto
+  # "30 23 * * 0",         # exec-sunday-reopen
+  # "*/10 12-22 * * 1-5",  # zone-watch
+  # "0 12-21 * * 1-5",     # intraday-watch
+  # "0 23 * * *",          # auto-journal
+  # "30 22 * * 5",         # monthly-journal (isFirstFridayOfMonth() guard is inside the handler)
+  # "0 17 * * 5",          # generate-weekly-report
+  # "0 18 * * 5",          # monte-carlo-validate
+]
+
+# ⏰ DST reminder carried over from netlify.toml: these are all UTC and do
+# NOT auto-adjust for US Daylight Saving Time. In November (CST/UTC-6), add
+# 1 hour to every schedule above that was tuned for CDT (UTC-5); reverse in
+# March. See each function file's header comment for its specific
+# summer/winter pair.
